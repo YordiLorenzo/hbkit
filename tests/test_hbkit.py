@@ -1585,3 +1585,25 @@ def test_a_failed_version_without_file_lists_names_its_status(tmp_path):
     os.remove(os.path.join(root, "Config", "@Share", "db_staging", "2.db"))
     with pytest.raises(hbk.VersionNotFound, match="status 'Failure'"):
         hbk.Archive(root).resolve_version("2", allow_incomplete=True)
+
+
+def test_doctor_fails_when_a_share_file_list_is_unreadable(tmp_path):
+    """doctor skipped a share whose file list it could not read, sampled nothing, and still
+    said "recoverable" with exit status 0, while `list` and `get` fail on that archive."""
+    synth = _synth()
+    root = synth.build(str(tmp_path / "arc"), [synth.V({"docs/a.txt": [b"hello world" * 50]}, T0)],
+                       compress_type=0)
+    r = _hbk(tmp_path, root, "doctor")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "VERDICT: recoverable" in r.stdout
+
+    db = os.path.join(root, "Config", "@Share", "db_staging", "1.db")
+    with open(db, "rb") as f:
+        data = f.read()
+    with open(db, "wb") as f:
+        f.write(data[:100] + b"\xff" * (len(data) - 100))   # header intact, pages destroyed
+
+    r = _hbk(tmp_path, root, "doctor")
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert "FAIL  share db_staging: file list readable" in r.stdout
+    assert "VERDICT: recoverable" not in r.stdout
