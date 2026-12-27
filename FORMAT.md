@@ -196,6 +196,10 @@ corruption.
 
 **28 bytes (legacy)** — identical without the trailing CRC32. [D]
 
+Both checks verified across all 82,313 chunks of a 674 MB file. Earlier public
+descriptions call the 20-byte tail a SHA-1; it is not. It is MD5 + CRC32, confirmed both
+empirically and from the vendor's `getChecksum`, which copies 16 bytes. [V]
+
 **12 bytes (oldest)** [D]
 
 | offset | size | field |
@@ -216,10 +220,6 @@ the record carries none, then the data after them. The checksum is an MD5:
 `ChunkParam::SparseChecksumCheck` compares it with the MD5 of a zero-filled chunk of the
 same length (`ChunkParam::SparseChecksumGet`), and when they match Synology writes zeros
 without reading the chunk. hbkit reads the stored bytes in that case too.
-
-Both checks verified across all 82,313 chunks of a 674 MB file. Earlier public
-descriptions call the 20-byte tail a SHA-1; it is not. It is MD5 + CRC32, confirmed both
-empirically and from the vendor's `getChecksum`, which copies 16 bytes. [V]
 
 ### 4.6 Chunk payload [V]
 
