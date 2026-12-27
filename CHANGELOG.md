@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.4
+
+### Fixed
+
+- Archives whose bucket index records are 12 bytes, a layout of older Hyper Backup
+  versions, now restore. `doctor` stopped on them with "index record size 12, only 28 and
+  32 are implemented" (#11). The layout comes from Synology's own reader and has not been
+  restored from a real archive yet, so run `doctor` first. Every chunk is still checked
+  against its MD5, which this layout keeps in the bucket in front of the chunk's data.
+- `doctor` fails when a share's file list cannot be read. Before, it skipped the share and
+  could still call the archive recoverable with nothing sampled. By @mh-masum6875 (#13).
+
 ## 0.5.3
 
 ### Fixed
