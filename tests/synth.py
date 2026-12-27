@@ -89,10 +89,13 @@ class _Crypto:
 
 
 def build(root: str, versions: list[V], encrypted: bool = False,
-          with_version_info: bool = True, compress_type: int = 1) -> str:
+          with_version_info: bool = True, compress_type: int = 1, legacy: bool = False) -> str:
     """Write `<root>/synth.hbk` holding `versions` (version ids 1..n). Returns its path.
 
     `compress_type` 1 stores LZ4 blocks; 0 stores chunks uncompressed, as some real archives do.
+    `legacy` writes the oldest layout instead (FORMAT.md 4.3 and 4.5): 16-byte chunk_index
+    records, 12-byte bucket records with each chunk's MD5 in front of its stored bytes, and no
+    data_compress_type in the task settings.
     """
     arc = os.path.join(root, "synth.hbk")
     cfg, pool = f"{arc}/Config", f"{arc}/Pool"
@@ -116,16 +119,21 @@ def build(root: str, versions: list[V], encrypted: bool = False,
                 keys = []
                 for c in parts:
                     if c not in chunks:
-                        comp = _lz4(c) if compress_type else c
+                        comp = _lz4(c) if compress_type and not legacy else c
                         if crypto:
                             comp = crypto.chunk(comp, vi)
-                        rec = struct.pack(">III", len(comp), len(bdat), len(c)) + \
-                            hashlib.md5(c).digest()
                         boff = 64 + len(bidx)
-                        bidx += rec + struct.pack(">I", zlib.crc32(rec) & 0xFFFFFFFF)
-                        bdat += comp
                         chunks[c] = 64 + len(ci)
-                        ci += b"\x00" + struct.pack(">ii", bid, boff) + bytes(20)
+                        if legacy:
+                            bidx += struct.pack(">III", len(comp), len(bdat), 0)
+                            bdat += hashlib.md5(c).digest() + comp
+                            ci += struct.pack(">iiII", bid, boff, 1, 0)
+                        else:
+                            rec = struct.pack(">III", len(comp), len(bdat), len(c)) + \
+                                hashlib.md5(c).digest()
+                            bidx += rec + struct.pack(">I", zlib.crc32(rec) & 0xFFFFFFFF)
+                            bdat += comp
+                            ci += b"\x00" + struct.pack(">ii", bid, boff) + bytes(20)
                     keys.append(chunks[c])
                 fc += bytes(12)                                  # per-file header
                 ptr = (1 << 48) | (64 + len(fc))
@@ -146,13 +154,13 @@ def build(root: str, versions: list[V], encrypted: bool = False,
                              sum(map(len, parts)), 0o100644, ver.timestamp, ovf))
             trees[(share, vi + 1)] = rows
         with open(f"{pool}/0/0/{bid}.index", "wb") as fh:
-            fh.write(_hdr(2, 32, 64 + len(bidx)) + bidx)
+            fh.write(_hdr(2, 12 if legacy else 32, 64 + len(bidx)) + bidx)
         with open(f"{pool}/0/0/{bid}.bucket", "wb") as fh:
             fh.write(bdat)
 
     for path, kind, rs, body in ((f"{cfg}/virtual_file.index/0.idx", 0, 56, vf),
                                  (f"{cfg}/file_chunk1.index/0.idx", 1, 0, fc),
-                                 (f"{pool}/chunk_index/0.idx", 1, 29, ci)):
+                                 (f"{pool}/chunk_index/0.idx", 1, 16 if legacy else 29, ci)):
         with open(path, "wb") as fh:
             fh.write(_hdr(kind, rs, 64 + len(body)) + body)
 
@@ -188,7 +196,9 @@ def build(root: str, versions: list[V], encrypted: bool = False,
         db.close()
 
     conf = ['[task_config]', 'name="synth"', 'host_name="synth-host"',
-            f'data_compress_type={compress_type}', f'enable_data_encrypt={"true" if crypto else "false"}']
+            f'enable_data_encrypt={"true" if crypto else "false"}']
+    if not legacy:
+        conf.append(f'data_compress_type={compress_type}')
     if crypto:
         conf.append(f'unikey="{UNIKEY}"')
         with open(f"{cfg}/public.pem", "wb") as fh:

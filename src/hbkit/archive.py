@@ -9,7 +9,8 @@ Format (reverse engineered; all integers BIG-ENDIAN):
                     else      -> i32 bucket_id @1, i32 bucket_index_offset @5
   -> Pool/<pool>/<bucket_id>>11>/<bucket_id & 0x7FF>.index @bucket_index_offset  (32B record)
        u32 comp_len, u32 offset, u32 uncomp_len, md5[16] of DECOMPRESSED chunk,
-       u32 crc32 of record[0:28]
+       u32 crc32 of record[0:28]  (28B: the same without the CRC; 12B: u32 len, u32 offset,
+       u32 mod_ver, with the chunk's md5 in the 16 bucket bytes before its stored data)
   -> same-named .bucket @offset, comp_len bytes: raw LZ4 BLOCK (zlib is the fallback codec;
      SYNO::Backup::decompress dispatches type 1/2/4 = lz4 / lz4-hc / zlib; type 0 stores the
      chunk uncompressed, comp_len == uncomp_len)
@@ -600,9 +601,9 @@ class Archive:
             w = struct.unpack(">16I", idx[:64])
             if w[0] != MAGIC:
                 raise UnsupportedArchive(f"bucket {bid}: bad index magic {w[0]:#010x}")
-            if w[4] not in (28, 32):
+            if w[4] not in (12, 28, 32):
                 raise UnsupportedArchive(
-                    f"bucket {bid}: index record size {w[4]}, only 28 and 32 are implemented")
+                    f"bucket {bid}: index record size {w[4]}, only 12, 28 and 32 are implemented")
             self._brec[bid] = w[4]
             self._bidx[bid] = idx
             self._bdat[bid] = open(resolve(sub, f"{f}.bucket"), "rb", buffering=BUCKET_BUF)
@@ -634,16 +635,26 @@ class Archive:
         rec = idx[boff:boff + n]
         if len(rec) < n:
             raise ValueError(f"bucket {bid} index truncated at {boff}")
-        clen, off, ulen = struct.unpack(">III", rec[:12])
-        # 32-byte records carry a trailing CRC32 over the record; 28-byte legacy ones do not
-        if verify and n == 32 and (zlib.crc32(rec[:28]) & 0xFFFFFFFF) != struct.unpack(">I", rec[28:32])[0]:
-            raise ValueError(f"bucket index CRC32 mismatch b{bid}@{boff}")
-        fh.seek(off)
-        raw = fh.read(clen)
-        md5 = rec[12:28]
+        if n == 12:
+            # The oldest layout records only the stored length and the offset. The chunk's
+            # MD5 sits in the bucket, in the 16 bytes before its data, and the chunk is
+            # stored as is: Synology's reader takes the stored length as the chunk length.
+            clen, off = struct.unpack(">II", rec[:8])
+            fh.seek(off)
+            md5 = fh.read(16)
+            raw = fh.read(clen)
+            ulen = clen
+        else:
+            clen, off, ulen = struct.unpack(">III", rec[:12])
+            # 32-byte records carry a trailing CRC32 over the record; 28-byte legacy ones do not
+            if verify and n == 32 and (zlib.crc32(rec[:28]) & 0xFFFFFFFF) != struct.unpack(">I", rec[28:32])[0]:
+                raise ValueError(f"bucket index CRC32 mismatch b{bid}@{boff}")
+            fh.seek(off)
+            raw = fh.read(clen)
+            md5 = rec[12:28]
         if self.crypto is not None:
             return self._decrypt(bid, boff, raw, ulen, md5)
-        data = _decode(raw, ulen, md5, verify, self._stored_first)
+        data = _decode(raw, ulen, md5, verify, self._stored_first or n == 12)
         if data is None:
             raise ValueError(f"MD5 mismatch b{bid}@{boff}: no decoding matches (want={ulen})"
                              if verify else f"decompress failed b{bid}@{boff} want={ulen}")

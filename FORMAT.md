@@ -18,7 +18,9 @@ Coverage caveat: this was derived from **one** archive — DSM 7, Hyper Backup 4
 unencrypted, LZ4, single version, single pool, plus a second small **encrypted** archive
 from the same DSM version. A user's 7-version encrypted archive (Hyper Backup 4.2.2,
 issue #4) later corrected §7.2. Variant handling marked [D] is implemented from
-disassembly but has never met a real archive of that kind.
+disassembly but has never met a real archive of that kind. The oldest layout (16-byte
+chunk_index and 12-byte bucket records, §4.3 and §4.5) was seen in a user's `doctor` output
+(issue #11); reading it is implemented from disassembly and not yet proven on its bytes.
 
 ---
 
@@ -78,7 +80,8 @@ Header, as 16 big-endian `uint32` words:
 
 Word 4 is the important one: it lets a reader support layout variants without hardcoding
 DSM versions. Observed: 56 (virtual_file), 29 (chunk_index), 32 (bucket index), 0 for
-`file_chunk` — which is a flat `int64` array with no per-record framing. [V]
+`file_chunk` — which is a flat `int64` array with no per-record framing. [V] An older
+archive reported 16 (chunk_index) and 12 (bucket index), issue #11. [V for the values]
 
 The declared length in words 5:6 may slightly exceed the bytes actually present; treat it
 as advisory, not as a truncation check. [I]
@@ -192,6 +195,27 @@ corruption.
 | 28 | 4 | **CRC32 of bytes [0:28] of this record**, poly `0xEDB88320` |
 
 **28 bytes (legacy)** — identical without the trailing CRC32. [D]
+
+**12 bytes (oldest)** [D]
+
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | `uint32` stored length |
+| 4 | 4 | `uint32` byte offset within the `.bucket` file |
+| 8 | 4 | mod_ver, not needed to read |
+
+The record has no uncompressed length and no checksum. Synology's reader takes the stored
+length as the chunk's length, so the chunk is stored as is. The chunk's MD5 sits in the
+`.bucket` file: 16 bytes at `offset`, followed by the stored bytes at `offset + 16`.
+
+Synology's reader has one record class per layout: `BucketIndexRecordWrapperV01` (12 B),
+`V10` (28 B), `V20` and `V21` (32 B), chosen by `BucketIndexAdapter::recordSize`.
+`getBucketIndexInfo` fills the chunk length with the stored length when the record has
+none, and `Pool::RestoreRead` reads 16 bytes at the record's offset as the checksum when
+the record carries none, then the data after them. The checksum is an MD5:
+`ChunkParam::SparseChecksumCheck` compares it with the MD5 of a zero-filled chunk of the
+same length (`ChunkParam::SparseChecksumGet`), and when they match Synology writes zeros
+without reading the chunk. hbkit reads the stored bytes in that case too.
 
 Both checks verified across all 82,313 chunks of a 674 MB file. Earlier public
 descriptions call the 20-byte tail a SHA-1; it is not. It is MD5 + CRC32, confirmed both
