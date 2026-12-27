@@ -830,6 +830,39 @@ def test_uncompressed_archive_restores(tmp_path, encrypted):
     assert (out / "db_staging/firebird/raw.bak").read_bytes() == b"".join(body)
 
 
+def test_oldest_bucket_layout_restores_and_is_still_verified(tmp_path):
+    """The oldest archives have 12-byte bucket records (stored length, offset, a version
+    counter) with each chunk's MD5 in the 16 bucket bytes before its stored data, beside
+    16-byte chunk_index records and no data_compress_type (issue #11; the layout is read
+    from Synology's own reader). The last chunk is a valid zlib stream that must come back
+    as stored, also when nothing checks its MD5. A changed byte in a chunk must still fail
+    its file."""
+    synth = _synth()
+    body = [b"H" * 3000 + os.urandom(1000), os.urandom(5000), zlib.compress(b"blob 12\0" * 40)]
+    root = synth.build(str(tmp_path / "arc"), [synth.V({"firebird/old.bak": body}, T0)],
+                       legacy=True)
+    r = _hbk(tmp_path, root, "doctor")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "PASS  bucket layout known  (12 B)" in r.stdout
+    assert "VERDICT: recoverable" in r.stdout
+    out = tmp_path / "out"
+    r = _hbk(tmp_path, root, "get", "/db_staging/firebird/old.bak", out)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (out / "db_staging/firebird/old.bak").read_bytes() == b"".join(body)
+    third = 64 + 2 * 12                                # the third 12-byte bucket record
+    assert hbk.Archive(root).read_chunk(0, third, verify=False) == body[2]
+
+    bucket = os.path.join(root, "Pool", "0", "0", "0.bucket")
+    with open(bucket, "rb") as f:
+        data = bytearray(f.read())
+    data[16 + len(body[0]) + 16 + 10] ^= 0xFF          # a byte inside the second chunk
+    with open(bucket, "wb") as f:
+        f.write(data)
+    r = _hbk(tmp_path, root, "verify", "/db_staging/firebird/old.bak")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "MD5 mismatch" in r.stdout + r.stderr
+
+
 GLOB = "/db_staging/firebird/*.gbk"
 DB_ONE = "db_staging/firebird/db one.gbk"
 

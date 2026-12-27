@@ -114,8 +114,9 @@ def diagnose(path: str, sample: int = 10, seed: int = 0, password: str | None = 
         if first is not None:
             arc._bucket(first)
             n = arc._brec[first]
-            r.fact("bucket index record", f"{n} B ({'md5+crc32' if n == 32 else 'md5 only, legacy'})")
-            r.check("bucket layout known", n in (28, 32), f"{n} B")
+            kind = {32: "md5+crc32", 28: "md5 only, legacy", 12: "md5 in the bucket, oldest"}
+            r.fact("bucket index record", f"{n} B ({kind.get(n, 'unknown')})")
+            r.check("bucket layout known", n in kind, f"{n} B")
     except hbk.UnsupportedArchive as e:
         r.blockers.append(str(e))
     except Exception as e:                                   # noqa: BLE001

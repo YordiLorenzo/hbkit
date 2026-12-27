@@ -347,8 +347,9 @@ Read this before trusting it with the only copy of anything.
   4.2.2 archive (each version's copy of a changed file, by number and by date), and on
   synthetic archives; the version list comes from `Config/version_info.db`, whose layout
   is checked before use.
-  Older record layouts (16-byte `chunk_index`, 28-byte bucket records) and zlib chunks
-  are implemented from disassembly but have not met a real archive of that kind. `doctor`
+  Older record layouts (16-byte `chunk_index`, 28- and 12-byte bucket records) and zlib
+  chunks are implemented from disassembly but have not been restored from a real archive
+  of that kind. `doctor`
   exists precisely so you can find out in seconds rather than mid-restore.
 - **Unknown layouts are refused, not guessed.** A wrong guess would mean silently wrong
   bytes, which is the one thing a recovery tool must never do.
