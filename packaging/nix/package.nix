@@ -5,7 +5,7 @@
   python3Packages,
   fetchFromGitHub,
   lz4,
-  makeWrapper,
+  versionCheckHook,
 }:
 
 let
@@ -15,20 +15,17 @@ let
 in
 python3Packages.buildPythonApplication (finalAttrs: {
   pname = "hbkit";
-  version = "0.5.1";
+  version = "0.5.4";
   pyproject = true;
-  __structuredAttrs = true;
 
   src = fetchFromGitHub {
     owner = "YordiLorenzo";
     repo = "hbkit";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-3xCmSa0MrkXQ+DBKvz8ZEQM98sL/5E+2L7sO10DwBIk=";
+    hash = "sha256-Rzf7hDEDe39ZMaLj5YWzWmLYmdNppC27orerfZjWSok=";
   };
 
   build-system = [ python3Packages.hatchling ];
-
-  nativeBuildInputs = [ makeWrapper ];
 
   dependencies = with python3Packages; [
     textual
@@ -36,13 +33,17 @@ python3Packages.buildPythonApplication (finalAttrs: {
     cryptography
   ];
 
-  postFixup = ''
-    for exe in hbk hbk-tui; do
-      wrapProgram "$out/bin/$exe" --set HBK_LZ4 "${liblz4}"
-    done
-  '';
+  makeWrapperArgs = [
+    "--set"
+    "HBK_LZ4"
+    liblz4
+  ];
 
-  nativeCheckInputs = [ python3Packages.pytestCheckHook ];
+  nativeCheckInputs = [
+    python3Packages.pytestCheckHook
+    versionCheckHook
+  ];
+  versionCheckProgramArg = "--version";
 
   # without it the tests that extract from synthetic archives skip themselves
   preCheck = ''
@@ -62,7 +63,7 @@ python3Packages.buildPythonApplication (finalAttrs: {
       R2 over an rclone mount.
     '';
     homepage = "https://github.com/YordiLorenzo/hbkit";
-    changelog = "https://github.com/YordiLorenzo/hbkit/releases/tag/v${finalAttrs.version}";
+    changelog = "https://github.com/YordiLorenzo/hbkit/releases/tag/${finalAttrs.src.tag}";
     license = lib.licenses.mit;
     mainProgram = "hbk";
     maintainers = with lib.maintainers; [ yordilorenzo ];

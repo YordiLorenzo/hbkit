@@ -1,6 +1,6 @@
 pkgbase = hbkit
 	pkgdesc = Recover files from Synology Hyper Backup (.hbk) archives without Synology software
-	pkgver = 0.4.3
+	pkgver = 0.5.4
 	pkgrel = 1
 	url = https://github.com/YordiLorenzo/hbkit
 	arch = any
@@ -14,8 +14,9 @@ pkgbase = hbkit
 	depends = python-textual
 	depends = python-pynacl
 	depends = python-cryptography
+	depends = lz4
 	optdepends = rclone: mount S3/R2 buckets holding an archive
-	source = hbkit-0.4.3.tar.gz::https://files.pythonhosted.org/packages/source/h/hbkit/hbkit-0.4.3.tar.gz
-	sha256sums = 2753d2463a8a9c4f57d9a2073fb0860913bba9f02f87a9228dec4c8cf092dd65
+	source = hbkit-0.5.4.tar.gz::https://files.pythonhosted.org/packages/source/h/hbkit/hbkit-0.5.4.tar.gz
+	sha256sums = d375f95373346ca93ae863c3c86f69b2f746ab3e4b291525aa2241c92789a1af
 
 pkgname = hbkit
