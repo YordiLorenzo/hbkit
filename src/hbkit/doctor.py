@@ -171,7 +171,8 @@ def diagnose(path: str, sample: int = 10, seed: int = 0, password: str | None = 
                     "WHERE size>0 AND off_virtual_file>=0").fetchall()
                 db.close()
             except Exception as e:                           # noqa: BLE001
-                r.warnings.append(f"share {s}: cannot read file list ({e})")
+                # nothing in this share can be listed or restored, so this is not a pass
+                r.check(f"share {s}: file list readable", False, str(e))
                 continue
             # One random file from each of `sample` equal slices of the virtual_file stream,
             # which backups append to, so the newest files are always covered. On an
