@@ -1640,3 +1640,43 @@ def test_doctor_fails_when_a_share_file_list_is_unreadable(tmp_path):
     assert r.returncode != 0, r.stdout + r.stderr
     assert "FAIL  share db_staging: file list readable" in r.stdout
     assert "VERDICT: recoverable" not in r.stdout
+
+
+def _corrupt_share_db(root, share):
+    db = os.path.join(root, "Config", "@Share", share, "1.db")
+    with open(db, "rb") as f:
+        data = f.read()
+    with open(db, "wb") as f:
+        f.write(data[:100] + b"\xff" * (len(data) - 100))   # header intact, pages destroyed
+
+
+def test_list_names_a_share_whose_file_list_is_unreadable(tmp_path):
+    synth = _synth()
+    root = synth.build(str(tmp_path / "arc"), [synth.V({"docs/a.txt": [b"hello world" * 50]}, T0)],
+                       compress_type=0)
+    _corrupt_share_db(root, "db_staging")
+    r = _hbk(tmp_path, root, "list")
+    assert "share db_staging: file list could not be read" in r.stderr, r.stdout + r.stderr
+
+
+def test_get_does_not_succeed_when_a_share_was_skipped(tmp_path):
+    synth = _synth()
+    root = synth.build(str(tmp_path / "arc"),
+                       [synth.V({"d/a.txt": [b"a1" * 9]}, T0, shares=["A", "B"])],
+                       compress_type=0)
+    _corrupt_share_db(root, "B")
+    out = tmp_path / "out"
+    r = _hbk(tmp_path, root, "get", "*", str(out))
+    assert "share B: file list could not be read" in r.stderr, r.stdout + r.stderr
+    assert (out / "A" / "d" / "a.txt").exists(), r.stdout + r.stderr
+    assert r.returncode != 0, r.stdout + r.stderr
+
+
+def test_verify_names_a_share_whose_file_list_is_unreadable(tmp_path):
+    synth = _synth()
+    root = synth.build(str(tmp_path / "arc"),
+                       [synth.V({"d/a.txt": [b"a1" * 9]}, T0, shares=["A", "B"])],
+                       compress_type=0)
+    _corrupt_share_db(root, "B")
+    r = _hbk(tmp_path, root, "verify", "*")
+    assert "share B: file list could not be read" in r.stderr, r.stdout + r.stderr
