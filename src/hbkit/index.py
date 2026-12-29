@@ -13,6 +13,7 @@ automatically when the archive's share databases change.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import stat
@@ -32,7 +33,7 @@ def _default_cache() -> str:
 
 
 CACHE = os.path.expanduser(os.environ.get("HBK_CACHE", "")) or _default_cache()
-SCHEMA = 2
+SCHEMA = 3
 
 
 def is_sidecar(name: str) -> bool:
@@ -161,6 +162,7 @@ def build(arc: hbk.Archive, out: str | None = None, progress=None) -> str:
     """)
 
     shares = arc.shares()
+    unreadable: list[str] = []
     nid = 0
     rows: list[tuple] = []
     for si, share in enumerate(shares):
@@ -172,21 +174,23 @@ def build(arc: hbk.Archive, out: str | None = None, progress=None) -> str:
             continue
         staged, is_copy = _stage_local(path, os.path.dirname(out), progress,
                                        f"downloading {share}")
-        s = sqlite3.connect(f"file:{staged}?immutable=1", uri=True)
-        s.text_factory = bytes
+        s = None
         try:
+            s = sqlite3.connect(f"file:{staged}?immutable=1", uri=True)
+            s.text_factory = bytes
             if progress:
                 progress(f"reading {share}", si, len(shares))
             raw = s.execute("SELECT name_id_v2,pname_id_v2,file_name,size,mode,mtime_sec,"
                             "off_virtual_file FROM version_list").fetchall()
         except sqlite3.Error:
-            s.close()
-            if is_copy:
-                os.unlink(staged)
+            # Remember the share so list/get/verify/tui can say it was left out.
+            unreadable.append(share)
             continue
-        s.close()
-        if is_copy:
-            os.unlink(staged)
+        finally:
+            if s is not None:
+                s.close()
+            if is_copy and os.path.exists(staged):
+                os.unlink(staged)
 
         idmap: dict[bytes, int] = {}
         meta: dict[int, tuple] = {}
@@ -259,6 +263,7 @@ def build(arc: hbk.Archive, out: str | None = None, progress=None) -> str:
         ("version", "" if _version(arc) is None else str(_version(arc))),
         ("fingerprint", fingerprint(arc)), ("built", str(int(time.time()))),
         ("complete", "1"),
+        ("unreadable_shares", json.dumps(unreadable)),
     ])
     db.commit()
     db.close()
@@ -270,6 +275,26 @@ def build(arc: hbk.Archive, out: str | None = None, progress=None) -> str:
 
 def open_or_build(arc: hbk.Archive, progress=None) -> str:
     return cache_path(arc) if is_current(arc) else build(arc, progress=progress)
+
+
+def unreadable_shares(db: sqlite3.Connection) -> list[str]:
+    """Shares whose file list could not be read when this index was built.
+
+    Their files are missing from the index, so callers should say so rather than
+    behave as if the shares were empty. Indexes built before this was recorded
+    have no such entry and report no skipped shares.
+    """
+    try:
+        row = db.execute("SELECT value FROM meta WHERE key='unreadable_shares'").fetchone()
+    except sqlite3.Error:
+        return []
+    if not row or not row[0]:
+        return []
+    try:
+        names = json.loads(row[0])
+    except ValueError:
+        return []
+    return [str(n) for n in names] if isinstance(names, list) else []
 
 
 def main():

@@ -520,6 +520,10 @@ def main() -> int:
         return EXIT_USAGE
 
     arc, db = open_index(archive, password, version, allow_incomplete)
+    skipped = hbk_index.unreadable_shares(db)
+    for share in skipped:
+        print(f"warning: share {share}: file list could not be read; "
+              "its files are not listed", file=sys.stderr)
 
     if cmd == "list":
         pat = a[2] if len(a) > 2 else ""
@@ -556,8 +560,13 @@ def main() -> int:
             if need > free:
                 print(f"not enough space: need {human(need)}, have {human(free)} free")
                 return EXIT_NO_SPACE
-        return run(arc, sel, dest, jobs, cmd == "verify",
-                   password=arc_password(arc, password), strict=strict)
+        rc = run(arc, sel, dest, jobs, cmd == "verify",
+                 password=arc_password(arc, password), strict=strict)
+        if skipped and cmd == "get" and rc == EXIT_OK:
+            # Files from the skipped shares cannot be restored, so a restore that
+            # otherwise succeeds must not report success.
+            return EXIT_FAILED
+        return rc
 
     print(__doc__)
     return EXIT_USAGE

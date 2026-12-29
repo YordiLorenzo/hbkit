@@ -403,6 +403,18 @@ class IndexScreen(Screen):
             self.app.call_from_thread(self.failed, f"{type(e).__name__}: {e}")
             return
         self.app.call_from_thread(self.done, path)
+        try:
+            db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                skipped = hbk_index.unreadable_shares(db)
+            finally:
+                db.close()
+        except sqlite3.Error:
+            skipped = []
+        for share in skipped:
+            self.app.call_from_thread(
+                self.notify, f"share {share}: file list could not be read; its files are not listed",
+                severity="warning", timeout=10)
 
     def _progress(self, stage, done, total):
         self.query_one("#stage", Static).update(Text(stage, style="bold"))
